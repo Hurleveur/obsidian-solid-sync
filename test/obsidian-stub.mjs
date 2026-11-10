@@ -229,6 +229,7 @@ export class Plugin {
 	}
 	registerEvent() {}
 	register() {}
+	registerInterval() {}
 	addRibbonIcon() {}
 	addCommand() {}
 	addSettingTab() {}

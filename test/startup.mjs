@@ -12,6 +12,8 @@ let nextId = 1;
 globalThis.window = {
 	setTimeout: (fn) => (timers.set(nextId, fn), nextId++),
 	clearTimeout: (id) => timers.delete(id),
+	setInterval: () => 0,
+	clearInterval: () => {},
 };
 
 const handlers = {};

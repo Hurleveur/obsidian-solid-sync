@@ -2,6 +2,7 @@ import { Notice, Plugin, TAbstractFile } from 'obsidian';
 import {
 	migrateSettings,
 	SolidSyncSettingTab,
+	syncIntervalMs,
 	type SolidSyncSettings,
 } from './settings';
 import { ignoreMatcher, isSyncTrigger, runSync, type SyncState } from './sync';
@@ -34,6 +35,7 @@ export default class SolidSyncPlugin extends Plugin {
 	lastSkipped: string[] = [];
 	private syncing = false;
 	private pending?: number;
+	private timer?: number;
 	private quietUntil = 0;
 	/** A trigger-worthy edit landed while a run was already past that file. */
 	private missedDuringSync = false;
@@ -66,8 +68,26 @@ export default class SolidSyncPlugin extends Plugin {
 					changed(file);
 				}),
 			);
-			if (this.settings.syncOnStartup && (this.settings.pods.length || this.settings.teamSync)) void this.sync(false, true);
+			if (this.settings.syncOnStartup && this.configured()) void this.sync(false, true);
+			this.restartTimer();
 		});
+	}
+
+	private configured() {
+		return this.settings.pods.length > 0 || this.settings.teamSync;
+	}
+
+	/** (Re)starts the timed sync from `syncEveryMinutes`; called again when the setting changes. */
+	restartTimer() {
+		window.clearInterval(this.timer);
+		this.timer = undefined;
+		const ms = syncIntervalMs(this.settings.syncEveryMinutes);
+		if (!ms) return;
+		// Full, because only a full run lists the pods; a scoped one pulls nothing. A tick landing in a run is skipped, not queued.
+		this.timer = window.setInterval(() => {
+			if (!this.syncing && this.configured()) void this.sync(false, true);
+		}, ms);
+		this.registerInterval(this.timer);
 	}
 
 	/** Debounced sync in response to a vault change. */

@@ -187,17 +187,17 @@ vault root there can be thousands of them.
 | **Sync now** — ribbon icon, command palette, or the settings button | Always available |
 | Right after a successful login | Always |
 | **Sync on startup** — on plugin load, not periodic | Off |
+| **Sync every (minutes)** — on a timer while Obsidian is open, a full sync so changes made on a pod arrive without a restart or an edit of yours; 0 turns it off | 10 |
 | **Sync after changes** — about 10 seconds after you add, edit, rename or delete a file in any synced folder, once a burst of edits settles. Sends only your changes (see below) | Off |
 
-A sync you start and the startup sync are full: every folder of every pod is listed, and
+A sync you start, the startup sync and the timed sync are full: every folder of every pod is listed, and
 changes flow both ways. A sync after changes is scoped. It sends what changed in the vault
 since it last synced (edits, new files, deletions), and lists only the folders those files
 sit in, so an edit costs a request or two rather than a listing of every pod. A note someone
 else edited on the pod in the meantime is still filed as a conflict, never overwritten. An
 edit that could not be sent, offline for instance, is sent by the next one.
 
-There is no polling, and a scoped sync pulls nothing, so pod-side changes arrive on the next
-full sync: at startup, or when you select **Sync now**.
+A scoped sync pulls nothing, so a file someone else added to a pod arrives on the next full sync: the timed one (ten minutes at most with the default), at startup, or when you select **Sync now**. A timed tick that lands while a run is still going is skipped rather than queued, and changing the period in the settings takes effect at once, without a reload.
 
 A sync you start (ribbon, command, **Sync now**) shows a notice while it works, then its
 counts. An automatic run shows its outcome only when it differs from the last one shown, so
@@ -673,11 +673,12 @@ POD_URL=… POD_ID=… POD_SECRET=… node test/ignore-sync.mjs
 Trigger rules, access parsing, settings migration, content comparison, the restore
 list, ignore-pattern shapes, the vault root as a folder, what a removed pod takes
 with it, the settings tab's section order and confirm dialogs, and startup scheduling one
-sync rather than one per file, no network needed:
+sync rather than one per file, the timed sync's period, no network needed:
 
 ```bash
 node test/trigger.mjs
 node test/startup.mjs
+node test/interval.mjs
 node test/access.mjs
 node test/settings-ui.mjs
 node test/ignore.mjs

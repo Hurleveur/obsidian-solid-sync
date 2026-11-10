@@ -73,6 +73,7 @@ assert.deepEqual(
 		'Syncing',
 		'Sync on startup',
 		'Sync after changes',
+		'Sync every (minutes)',
 		'Keep a sync log',
 		'Keep local history',
 		'Maximum file size (MB)',

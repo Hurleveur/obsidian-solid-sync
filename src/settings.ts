@@ -31,6 +31,8 @@ export interface SolidSyncSettings {
 	pushDeletions: boolean;
 	syncOnStartup: boolean;
 	syncOnChange: boolean;
+	/** Minutes between timed syncs, so pod-side changes arrive unprompted. 0 is off. */
+	syncEveryMinutes: number;
 	/** Append what this device pushed or deleted to `_sync-log/<you>.md` in each pod folder. */
 	syncLog: boolean;
 	/** Keep every file the sync overwrites or deletes, on this device only. */
@@ -62,6 +64,7 @@ export const DEFAULT_SETTINGS: SolidSyncSettings = {
 	pushDeletions: false,
 	syncOnStartup: false,
 	syncOnChange: false,
+	syncEveryMinutes: 10,
 	syncLog: true,
 	history: true,
 	maxFileMB: 10,
@@ -90,6 +93,8 @@ export function migrateSettings(
 	const settings: SolidSyncSettings = Object.assign({}, DEFAULT_SETTINGS, rest);
 	// A saved `null` from an old build must not defeat the default, and neither must
 	// a list saved as something that is not one — both are iterated without asking.
+	if (typeof settings.syncEveryMinutes !== 'number' || settings.syncEveryMinutes < 0)
+		settings.syncEveryMinutes = DEFAULT_SETTINGS.syncEveryMinutes;
 	// Copied either way: a fresh vault would otherwise push into DEFAULT_SETTINGS' own.
 	const list = <T>(v: T[]) => (Array.isArray(v) ? [...v] : []);
 	settings.pods = list(settings.pods);
@@ -103,6 +108,13 @@ export function migrateSettings(
 		settings.issuer ||= new URL(podUrl).origin;
 	}
 	return settings;
+}
+
+/** Timer period for a `syncEveryMinutes` value; 0 means no timer. At least a minute apart. */
+export function syncIntervalMs(minutes: number): number {
+	return Number.isFinite(minutes) && minutes > 0
+		? Math.round(Math.max(1, minutes) * 60_000)
+		: 0;
 }
 
 /** What the login's last screen asks the tab to set up. */
@@ -783,6 +795,29 @@ export class SolidSyncSettingTab extends PluginSettingTab {
 					.setValue(this.plugin.settings.syncOnChange)
 					.onChange((v) => this.set('syncOnChange', v)),
 			);
+
+		new Setting(containerEl)
+			.setName('Sync every (minutes)')
+			.setDesc(
+				'Syncs on a timer, so a file added to a pod by someone else arrives without a restart or an edit of yours. 0 turns it off.',
+			)
+			.addText((t) => {
+				t.inputEl.type = 'number';
+				t.inputEl.min = '0';
+				t.setValue(String(this.plugin.settings.syncEveryMinutes)).onChange(
+					async (v) => {
+						const n = Number(v);
+						// A blank or nonsense box must not silently mean "off".
+						await this.set(
+							'syncEveryMinutes',
+							Number.isFinite(n) && n >= 0
+								? n
+								: DEFAULT_SETTINGS.syncEveryMinutes,
+						);
+						this.plugin.restartTimer();
+					},
+				);
+			});
 
 		new Setting(containerEl)
 			.setName('Keep a sync log')
