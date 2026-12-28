@@ -130,6 +130,10 @@ The Solid side:
 
 None of these is usable today for this purpose. **[inference]**
 
+**The pod server's MCP connector** (`mcp-connector/` in [solid-css-overlay](https://github.com/nicolasdb/solid-css-overlay/tree/main/mcp-connector), read at `47d9f1f`, 2026-12-22) lets AI agents read, write and append pod files, each under its own WebID. It is request and answer, with no editing session and no subscription for clients, so it cannot carry typing. **[source]** It fits beside the live server: what an agent writes through it is an outside edit, which point 4 of the design merges into the session. **[inference]**
+
+One gap has to close first. Its `solid_read_resource` returns the note's ETag, but `solid_write_resource` and `solid_append_resource` do not send it back as `If-Match` ([podClient.js](https://github.com/nicolasdb/solid-css-overlay/blob/main/mcp-connector/src/podClient.js), which says "last writer wins"). **[source]** An agent that reads a note, thinks for half a minute and writes the whole note back would therefore erase what people typed and the live server saved in between, and the live server would read the missing text as a deliberate deletion. **[inference]** The fix is an optional ETag on the write tool, sent as `If-Match`, and the same check with a retry inside append.
+
 ## 4. Merging outside edits, avoiding duplicates, known data loss
 
 ### How outside edits of the file are merged
