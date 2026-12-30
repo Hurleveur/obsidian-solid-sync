@@ -205,10 +205,16 @@ an offline vault reports the failure once rather than after every edit. Conflict
 
 ## Without Obsidian
 
+The plugin syncs only while Obsidian is open. Syncing with it closed is a separate program that you set up yourself: updating the plugin does not turn it on, and there is no switch for it in the settings.
+
+Most people do not need it. It is for when something other than you reads the folder, and one such computer is enough for a team, since the pod is what everyone shares.
+
 A computer that is always on can keep a vault in sync with Obsidian closed: for an
 assistant that answers from the folder, or so your notes are already there when you
 open it. `headless.cjs`, attached to each release from 0.9.0 on and built by
 `npm run build`, is the same sync engine for Node 22 or later, in one file.
+
+It has been run on Linux only. The steps below use systemd; on macOS or Windows, start the same command with that system's own scheduler (untested). It does not run on phones.
 
 1. Set the plugin up in that vault once, on that computer: the runner uses its login,
    pods, rules and sync record (`.obsidian/plugins/solid-sync/data.json`). Update the
@@ -258,6 +264,10 @@ within two minutes. Your other devices are not affected: each has its own plugin
 its own record.
 
 Notes deleted on a pod go to the vault's `.trash` folder.
+
+**Updating.** A plugin update does not update this program. Download `headless.cjs` again from the [latest release](https://github.com/Hurleveur/obsidian-solid-sync/releases/latest), replace the file, then `systemctl --user restart pod-sync`.
+
+**Turning it off.** `systemctl --user disable --now pod-sync`. The plugin goes back to syncing whenever Obsidian is open.
 
 ## How it works
 
