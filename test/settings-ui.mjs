@@ -76,7 +76,7 @@ assert.deepEqual(
 		'Sync every (minutes)',
 		'Keep a sync log',
 		'Live typing server',
-	'Keep local history',
+		'Keep local history',
 		'Maximum file size (MB)',
 		'Ignore',
 		'Team members',
