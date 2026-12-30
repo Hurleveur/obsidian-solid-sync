@@ -21,6 +21,11 @@ export type Fetcher = {
 	(url: string, init?: RequestInit): Promise<FetchResponse>;
 	/** Who the token says we are. Absent for the anonymous fetcher. */
 	webId?: string;
+	/**
+	 * Lets one other server ask the pod, once, what we may do with `url`: our access
+	 * token and a proof good for a single `HEAD` there. Absent for the anonymous fetcher.
+	 */
+	ticket?: (url: string) => Promise<string>;
 };
 
 export interface PodResource {
@@ -177,11 +182,22 @@ export async function createFetcher(
 		return send(url, init, method);
 	};
 	fetcher.webId = webId;
+	fetcher.ticket = async (url) => {
+		// Nobody retries a ticket on 401 for us, so an old token is replaced first.
+		if (Date.now() - mintedAt > TICKET_TOKEN_MS) {
+			token = await getToken();
+			mintedAt = Date.now();
+		}
+		return JSON.stringify({ token, dpop: await proof(url, 'HEAD') });
+	};
 	return fetcher;
 }
 
 /** A 401 sooner than this after minting is a refusal, not an expiry. */
 const FRESH_TOKEN_MS = 10_000;
+
+/** Access tokens live ten minutes on Community Solid Server; a ticket never uses one near its end. */
+const TICKET_TOKEN_MS = 5 * 60_000;
 
 /** A logged-in pod account: what it owns, and a way to mint a token for it. */
 export interface Account {

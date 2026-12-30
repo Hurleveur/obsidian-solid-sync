@@ -62,6 +62,29 @@ await put('e2e-data.ttl', '<#a> <#b> "c".\n', 'text/turtle');
 console.log('1. pull:', await runSync(plugin));
 assert.equal(read('Pod/e2e-pull.md'), '# from pod\n');
 ok('markdown pulled verbatim');
+
+// 1a. a ticket: another server may ask once, for this note, what we may do -----
+if (ID) {
+	const note = new URL('e2e-pull.md', POD).href;
+	const { token, dpop } = JSON.parse(await fetcher.ticket(note));
+	const ask = (url, method) =>
+		fetch(url, { method, headers: { authorization: `DPoP ${token}`, dpop } });
+	const other = await ask(new URL('e2e-data.ttl', POD).href, 'HEAD');
+	assert(other.status >= 400, `a ticket for one note answered ${other.status} for another`);
+	const again = JSON.parse(await fetcher.ticket(note));
+	const first = await fetch(note, {
+		method: 'HEAD',
+		headers: { authorization: `DPoP ${again.token}`, dpop: again.dpop },
+	});
+	assert.equal(first.status, 200);
+	assert.match(first.headers.get('wac-allow'), /user="[^"]*write/);
+	const reused = await fetch(note, {
+		method: 'HEAD',
+		headers: { authorization: `DPoP ${again.token}`, dpop: again.dpop },
+	});
+	assert(reused.status >= 400, `a used ticket answered ${reused.status}`);
+	ok('a ticket shows our access to one note, once');
+}
 const wrapped = read('Pod/e2e-data.ttl.md');
 assert.match(wrapped, /```turtle\n<#a> <#b> "c"\.\n```/);
 // Our own pod, so no read-only claim — the property tracks permission, and
