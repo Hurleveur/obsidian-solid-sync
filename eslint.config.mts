@@ -6,6 +6,7 @@ export default defineConfig(
 	globalIgnores([
 		'node_modules',
 		'test',
+		'live-server',
 		'dist',
 		'esbuild.config.mjs',
 		'version-bump.mjs',
