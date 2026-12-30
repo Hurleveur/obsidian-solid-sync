@@ -41,9 +41,23 @@ const context = await esbuild.context({
 	minify: prod,
 });
 
+// The same engine for a computer without Obsidian, one file Node runs as it is.
+const headless = await esbuild.context({
+	entryPoints: ['src/headless/cli.ts'],
+	bundle: true,
+	platform: 'node',
+	target: 'node22',
+	format: 'cjs',
+	alias: { obsidian: './src/headless/obsidian.ts' },
+	logLevel: 'info',
+	outfile: 'headless.cjs',
+});
+
 if (prod) {
 	await context.rebuild();
+	await headless.rebuild();
 	process.exit(0);
 } else {
 	await context.watch();
+	await headless.watch();
 }

@@ -5,6 +5,8 @@ import {
 	syncIntervalMs,
 	type SolidSyncSettings,
 } from './settings';
+import { assignInPlace, clone, mergeData } from './merge';
+import { readRunner, REQUEST_FILE, RUNNER_FILE, type RunnerStatus } from './runner-file';
 import { ignoreMatcher, isSyncTrigger, runSync, type SyncState } from './sync';
 
 /** Wait for a burst of edits to settle before syncing. */
@@ -12,6 +14,9 @@ const CHANGE_DEBOUNCE_MS = 10_000;
 
 /** Vault events arriving just after a run are the run's own writes. */
 const QUIET_AFTER_SYNC_MS = 2_000;
+
+/** How long Sync now waits for the runner to do it. */
+const RUNNER_ANSWER_MS = 120_000;
 
 /** Outcome of the last run, kept on disk so a failure is visible after the notice fades. */
 export interface LastRun {
@@ -40,6 +45,8 @@ export default class SolidSyncPlugin extends Plugin {
 	/** A trigger-worthy edit landed while a run was already past that file. */
 	private missedDuringSync = false;
 	private lastNotice = '';
+	/** `data.json` as last read or written, to tell our changes from the runner's. */
+	private base: Record<string, unknown> = {};
 
 	async onload() {
 		await this.loadSettings();
@@ -126,6 +133,12 @@ export default class SolidSyncPlugin extends Plugin {
 		this.missedDuringSync = false;
 		// This run covers any edit still waiting on its debounce.
 		window.clearTimeout(this.pending);
+		if (await this.runnerStatus()) {
+			// Two syncs of one folder would each read the other's writes as edits.
+			this.syncing = false;
+			if (manual) await this.askRunner();
+			return;
+		}
 		const notice = manual ? new Notice('Syncing pod…', 0) : null;
 		try {
 			const result = await runSync(this, !full);
@@ -160,6 +173,30 @@ export default class SolidSyncPlugin extends Plugin {
 		}
 	}
 
+	/** The headless runner's status while one is syncing this vault on this computer. */
+	private async runnerStatus(): Promise<RunnerStatus | null> {
+		const path = `${this.manifest.dir}/${RUNNER_FILE}`;
+		const { adapter } = this.app.vault;
+		return (await adapter.exists(path)) ? readRunner(await adapter.read(path)) : null;
+	}
+
+	private async askRunner() {
+		const notice = new Notice('Syncing pod…', 0);
+		const asked = new Date().toISOString();
+		await this.app.vault.adapter.write(`${this.manifest.dir}/${REQUEST_FILE}`, asked);
+		let said = 'the always-on sync did not answer, see its log';
+		for (const end = Date.now() + RUNNER_ANSWER_MS; Date.now() < end; ) {
+			await new Promise((resolve) => window.setTimeout(resolve, 500));
+			const full = (await this.runnerStatus())?.full;
+			if (!full || full.started < asked) continue;
+			said = full.result ?? `failed: ${full.error}`;
+			break;
+		}
+		await this.absorb();
+		notice.setMessage(`Solid sync: ${said}`);
+		window.setTimeout(() => notice.hide(), 8000);
+	}
+
 	/** An automatic run repeating the last outcome (offline, every edit) stays silent. */
 	private notify(msg: string, notice: Notice | null) {
 		if (notice) notice.setMessage(msg);
@@ -167,20 +204,50 @@ export default class SolidSyncPlugin extends Plugin {
 		this.lastNotice = msg;
 	}
 
+	/** `data.json` as it is now, its settings brought up to date. */
+	private async read(): Promise<PluginData> {
+		const { state, lastRun, ...saved } = ((await this.loadData()) ?? {}) as Partial<PluginData>;
+		return clone({ ...migrateSettings(saved), lastRun, state: state ?? {} });
+	}
+
 	async loadSettings() {
-		const data = ((await this.loadData()) ?? {}) as Partial<PluginData>;
-		const { state, lastRun, ...saved } = data;
-		this.settings = migrateSettings(saved);
+		const data = await this.read();
+		this.base = clone(data) as unknown as Record<string, unknown>;
+		const { state, lastRun, ...settings } = data;
+		this.settings = settings;
 		this.state = state ?? {};
 		this.lastRun = lastRun;
 	}
 
+	/**
+	 * Takes in what the runner saved since, keeping our own unsaved changes. In place:
+	 * a run in flight and an open settings tab both hold on to these objects.
+	 */
+	private async absorb() {
+		const mine = { ...this.settings, lastRun: this.lastRun, state: this.state };
+		const disk = await this.read();
+		const merged = mergeData(
+			this.base,
+			mine,
+			disk as unknown as Record<string, unknown>,
+		);
+		const { state, lastRun, ...settings } = merged;
+		assignInPlace(this.settings, settings);
+		assignInPlace(this.state, state as object);
+		this.lastRun = lastRun as LastRun | undefined;
+		this.base = clone(disk) as unknown as Record<string, unknown>;
+		return merged;
+	}
+
+	/** Obsidian's word that `data.json` was changed by something else. */
+	async onExternalSettingsChange() {
+		await this.absorb();
+	}
+
 	async saveSettings() {
-		await this.saveData({
-			...this.settings,
-			lastRun: this.lastRun,
-			state: this.state,
-		});
+		const merged = await this.absorb();
+		await this.saveData(merged);
+		this.base = clone(merged);
 	}
 
 	async saveState() {

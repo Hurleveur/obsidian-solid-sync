@@ -203,6 +203,62 @@ A sync you start (ribbon, command, **Sync now**) shows a notice while it works, 
 counts. An automatic run shows its outcome only when it differs from the last one shown, so
 an offline vault reports the failure once rather than after every edit. Conflicts always show.
 
+## Without Obsidian
+
+A computer that is always on can keep a vault in sync with Obsidian closed: for an
+assistant that answers from the folder, or so your notes are already there when you
+open it. `headless.cjs`, attached to each release from 0.9.0 on and built by
+`npm run build`, is the same sync engine for Node 22 or later, in one file.
+
+1. Set the plugin up in that vault once, on that computer: the runner uses its login,
+   pods, rules and sync record (`.obsidian/plugins/solid-sync/data.json`). Update the
+   plugin to 0.9.0 or later and restart Obsidian: an older one does not know to stand
+   aside.
+2. See what it would do. This changes nothing on either side:
+
+   ```bash
+   node headless.cjs ~/my-vault --dry-run
+   ```
+
+3. Keep it running. With systemd, save this as `~/.config/systemd/user/pod-sync.service`,
+   then `systemctl --user enable --now pod-sync`:
+
+   ```ini
+   [Unit]
+   Description=Solid pod sync of my vault
+   After=network-online.target
+
+   [Service]
+   ExecStart=/usr/bin/node %h/headless.cjs %h/my-vault --notify
+   Restart=always
+   RestartSec=10
+
+   [Install]
+   WantedBy=default.target
+   ```
+
+   `loginctl enable-linger` keeps it going when you are logged out, and
+   `journalctl --user -u pod-sync` shows what it moved.
+
+   To see its health where you see your timers, run `node headless.cjs ~/my-vault --check`
+   from one: it has the runner do a full check, prints the outcome, and fails when the
+   runner is not there.
+
+A change in the folder is on the pod about 2 seconds after the last write. A change on
+a pod arrives as soon as the pod announces it, usually within a second. The runner asks
+to be told about each pod's [sync log](#sync-log), which names every note a teammate's
+plugin pushes, and about the notes changed last and their folders, up to `--watch` (60)
+in all. Older notes edited by an app that writes no log arrive with the full check,
+every 10 minutes (`--every`). A pod that sends no notifications is synced by that check
+alone.
+
+While the runner is at work, the plugin in that vault does not sync by itself on that
+computer, and **Sync now** asks the runner. When the runner stops, the plugin takes over
+within two minutes. Your other devices are not affected: each has its own plugin and
+its own record.
+
+Notes deleted on a pod go to the vault's `.trash` folder.
+
 ## How it works
 
 - `.md` resources sync both ways, byte for byte, with no injected frontmatter — except
@@ -243,6 +299,7 @@ no clock comparison between machines is needed. Assumes one editor at a time.
 | Changed on both, same bytes | Nothing. A re-save with no edit, or a pod re-serialising a resource, moves a timestamp without moving a byte — content is compared before anything is written. For a fenced resource only the fenced body counts, so a change to how the wrapper is written is never read as a change to the resource |
 | Changed on both, but the pod still holds what was last synced | Pushed. Only the pod's timestamp moved — each file's state keeps a hash of the bytes last sent or received, so a stale timestamp (a cached listing, most often) is never read as someone else's edit |
 | Changed on both, different bytes | Nothing is overwritten. The pod version is saved as `note (pod conflict …).md` beside yours — same for attachments, keeping their extension; edit your copy to resolve |
+| Changed here, and on the pod while it was being uploaded | The pod refuses the upload (`If-Match`), and the row above applies |
 | Deleted on pod | Local note moved to trash, recoverable. A folder left empty by this goes to trash too; an empty folder you made yourself, and the synced folder itself, stay |
 | Deleted locally | Pod copy kept, unless **Delete on pod** is enabled. It is not pulled again — see **Restore deleted notes** below |
 | Many notes missing at once | All pod deletions refused — a renamed or unmounted folder cannot empty your pod. Counted per pod, so adding pods never weakens the guard |
@@ -492,6 +549,16 @@ account page. That is a stronger guarantee than any local encryption.
 
 ## Tests
 
+```bash
+node test/run.mjs                 # every suite, against a throwaway server it starts
+node test/run.mjs scoped runner   # some of them
+```
+
+It builds the test bundles, starts a local Community Solid Server with throwaway
+accounts, and stops it at the end. Set `SOLID_SERVER` to an installed
+`community-solid-server` to skip the download. The rest of this section is what each
+suite checks, and how to run one by hand.
+
 The write suites need a pod to throw away, and a local
 [Community Solid Server](https://github.com/CommunitySolidServer/CommunitySolidServer)
 is the cheapest one. It is worth using a real server rather than a stub: the plugin
@@ -649,6 +716,16 @@ removes, an `org:memberOf` line in its profile:
 
 ```bash
 SERVER=http://localhost:3000 TWO_EMAIL=… ONE_EMAIL=… PASSWORD=… node test/login.mjs
+```
+
+The runner without Obsidian — writes an `rn-scratch/` tree. Checks that a dry run changes
+neither side, that a teammate's edit arrives by their sync log and an app's edit without
+one, that a local file reaches the pod in seconds, that an edit landing during our upload
+is kept, that a pod that went away, lost connections and a kill halfway lose nothing, and
+that the plugin and the runner share one `data.json`:
+
+```bash
+node test/run.mjs runner
 ```
 
 Local history — writes `hi-*` resources into two containers of one scratch pod. Checks

@@ -5,10 +5,9 @@ is true about *this* plugin.
 
 ## Testing
 
-- Test against a local Community Solid Server, never a hand-written stub. Setup and
-  credential minting: README § Tests.
-- Rebuild the test bundle after every `src/` change or the suites run stale code:
-  `npx esbuild test/entry.ts --bundle --format=esm --platform=node --outfile=test/sync.bundle.mjs --alias:obsidian=./test/obsidian-stub.mjs`
+- `node test/run.mjs [suite…]` builds the bundles, starts a throwaway Community Solid
+  Server and runs the suites. Two halves at once: build first, then `NO_BUILD=1` and a
+  different `PORT` for each. Never test against a hand-written server stub.
 - `public.mjs`, `restore.mjs` and `e2e.mjs` need a pod **root** — they assert on
   `README` and `profile/`, which a bare scratch subcontainer does not have.
 - `repoint.mjs` needs two containers. Client credentials are minted per WebID, so
@@ -64,8 +63,25 @@ is true about *this* plugin.
   against a listing of its own folder. Its dirty set comes from state, not events.
   A 404 there may be a missing pod: it never trashes or deletes on one.
 
+- Every PUT is conditional: `If-Match` with the etag of the pod copy just read, or
+  `If-None-Match: *` for a new note. A 412 means someone wrote in between: compare again,
+  never resend without the condition.
+- A change announced by a pod (`runSync(plugin, [urls])`) is read even when `modified` is
+  equal: it has whole seconds, and two edits fit in one.
+
+## The runner (`src/headless/`)
+
+- It is the same engine with `src/headless/obsidian.ts` in place of Obsidian. A new
+  Obsidian call in `sync.ts`, `team.ts`, `share.ts` or `history.ts` needs its stand-in there.
+- `data.json` has two writers. Both save through `mergeData` (`src/merge.ts`): only what
+  that side changed since it last read the file, with the plugin winning. Never write the
+  whole object from memory.
+- A folder subscription announces notes created or deleted in it, never edited ones. An
+  edit is announced only to a subscription on that note, or by the writer's sync log.
+
 ## Installing a build
 
+- `npm run build` also makes `headless.cjs`; attach it to the release beside `main.js`.
 - Copy `main.js` and `manifest.json` into **both** plugin dirs of
   `~/Documents/GitHub/sandbox-office-vault`: `.obsidian/plugins/solid-sync/` (live,
   gitignored) and `.obsidian_template/plugins/solid-sync/` (tracked). Never `data.json`.

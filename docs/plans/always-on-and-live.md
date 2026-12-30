@@ -4,7 +4,7 @@ Two parts. The first keeps a synced vault up to date on a computer that is alway
 
 ## Part 1: the runner
 
-`headless.mjs`, a Node program built from this repo, runs the plugin's own sync engine on a vault folder. It is the same code, given a small stand-in for the parts of Obsidian it uses.
+`headless.cjs`, a Node program built from this repo, runs the plugin's own sync engine on a vault folder. It is the same code, given a small stand-in for the parts of Obsidian it uses.
 
 **One login, one record.** The runner uses the plugin's own `data.json` in that vault: login, pods, ignore rules, sync record, history. While it runs, it owns the `state`, `lastRun` and discovered pod fields, and the plugin owns the settings; each re-reads the file and replaces only its own fields when it saves, by writing beside and renaming. It says it is alive in `runner.json` beside `data.json`. A plugin that sees a fresh `runner.json` does not sync by itself: Sync now asks the runner instead. When the runner stops, the plugin takes over again.
 

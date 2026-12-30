@@ -29,7 +29,7 @@ import {
 } from './solid';
 
 /** Per-pod-folder directory of sync logs, one `<writer>.md` per person. */
-const LOG_DIR = '_sync-log';
+export const LOG_DIR = '_sync-log';
 
 export interface FileState {
 	url: string;
@@ -483,9 +483,19 @@ export function staleBindings(
 /**
  * `scoped`: what an edit triggers. Only paths changed in the vault since they last
  * synced are visited, against listings of their own folders, so the pod's other
- * changes wait for the next full run (startup, or one the user starts).
+ * changes wait for the next full run (startup, or one the user starts). Given a list
+ * of pod URLs instead of `true`, what those notes and folders hold is visited too:
+ * they are what a pod announced as changed.
+ *
+ * `login`: a fetcher to reuse, for a caller that syncs often enough to keep one.
  */
-export async function runSync(plugin: SolidSyncPlugin, scoped = false): Promise<string> {
+export async function runSync(
+	plugin: SolidSyncPlugin,
+	scope: boolean | string[] = false,
+	login?: Fetcher,
+): Promise<string> {
+	const scoped = scope !== false;
+	const announced = Array.isArray(scope) ? scope : [];
 	const { issuer, clientId, clientSecret, roster, teamSync } = plugin.settings;
 	const first = plugin.settings.pods.find((p) => p.url && p.folder);
 	const authenticated = Boolean(clientId && clientSecret);
@@ -496,13 +506,15 @@ export async function runSync(plugin: SolidSyncPlugin, scoped = false): Promise<
 
 	// One identity for every pod: Solid-OIDC has each pod resolve our WebID back to
 	// this issuer, so the token minted here is what we present everywhere.
-	const fetcher: Fetcher = authenticated
-		? await createFetcher(
-				issuer || new URL(first?.url || roster).origin,
-				clientId,
-				clientSecret,
-			)
-		: anonymousFetch;
+	const fetcher: Fetcher =
+		login ??
+		(authenticated
+			? await createFetcher(
+					issuer || new URL(first?.url || roster).origin,
+					clientId,
+					clientSecret,
+				)
+			: anonymousFetch);
 
 	const report: Report = {
 		pulled: 0,
@@ -527,7 +539,7 @@ export async function runSync(plugin: SolidSyncPlugin, scoped = false): Promise<
 
 	for (const pod of configured) {
 		try {
-			await syncPod(plugin, pod, fetcher, report, authenticated, scoped);
+			await syncPod(plugin, pod, fetcher, report, authenticated, scoped, announced);
 		} catch (e) {
 			// One unreachable pod must not stop the others.
 			report.skipped.push(`${pod.folder} (${(e as Error).message})`);
@@ -549,6 +561,7 @@ async function syncPod(
 	report: Report,
 	authenticated: boolean,
 	scoped: boolean,
+	announced: string[],
 ): Promise<void> {
 	const { pushDeletions, maxFileMB } = plugin.settings;
 	const root = pod.url.endsWith('/') ? pod.url : `${pod.url}/`;
@@ -654,14 +667,23 @@ async function syncPod(
 				...known.filter((p) => !local.has(p)),
 			]
 		: [];
-	if (scoped && !dirty.length) return;
+	const touched = scoped ? announced.filter((u) => u.startsWith(root)) : [];
+	if (scoped && !dirty.length && !touched.length) return;
 
 	// A folder that 404s in a scoped run does not exist on the pod yet: a new note
 	// in it can be pushed (the PUT creates it). A synced note under one is left for
 	// a full run, which can tell a folder deleted on the pod from a pod gone missing.
 	const absent: string[] = [];
 	const { resources, unreadable, canWrite } = scoped
-		? await listFolders(fetcher, root, dirty.map((p) => parentUrl(state[p]?.url ?? urlFor(root, prefix, p))), absent)
+		? await listFolders(
+				fetcher,
+				root,
+				[...dirty.map((p) => state[p]?.url ?? urlFor(root, prefix, p)), ...touched].map(parentUrl),
+				absent,
+				// A folder this device has never synced is new, so all of it is.
+				(url) => touched.includes(parentUrl(url.slice(0, -1))) &&
+					!known.some((p) => state[p]?.url.startsWith(url)),
+			)
 		: await walk(fetcher, root);
 	// An ACP server sends no WAC-Allow, so `undefined` means "the pod did not say".
 	// Assume we may write and let the first 403 settle it, rather than refusing to
@@ -764,6 +786,29 @@ async function syncPod(
 	const massDeletion =
 		missingLocally.length > 3 && missingLocally.length > known.length / 2;
 
+	// What an announcement names: the note itself, or for a folder everything directly
+	// in it, on either side, and everything in a folder that is new there. A note's
+	// `modified` has whole seconds, so one named twice within a second is read, not
+	// trusted to look different.
+	// Compared decoded: a URL worked out from a path escapes more than a pod's own does.
+	const touchedUrls = new Set(touched.map(decodeURIComponent));
+	const isTouched = (url: string) => touchedUrls.has(decodeURIComponent(url));
+	const inTouchedFolder = (url: string) => isTouched(parentUrl(url));
+	const named = new Set([...remote].filter(([, { r }]) => isTouched(r.url)).map(([p]) => p));
+	const visited = scoped
+		? [
+				...dirty,
+				...[...remote]
+					.filter(([p, { r }]) => named.has(p) || inTouchedFolder(r.url) || !state[p])
+					.map(([p]) => p)
+					.filter((p) => !local.has(p) || state[p]),
+				...known.filter((p) => {
+					const url = state[p]?.url ?? '';
+					return isTouched(url) || inTouchedFolder(url);
+				}),
+			]
+		: [...remote.keys(), ...local.keys(), ...known];
+
 	// --- decide per path ------------------------------------------------------
 	const pushedPaths: string[] = [];
 	const deletedPaths: string[] = [];
@@ -774,7 +819,7 @@ async function syncPod(
 		const prev = state[path];
 
 		if (entry && r && f) {
-			const podChanged = !prev || prev.pod !== r.modified;
+			const podChanged = !prev || prev.pod !== r.modified || named.has(path);
 			const localChanged = !prev || prev.local !== f.stat.mtime;
 
 			// Gated on `authenticated`, not `writable`, and not on the resource's
@@ -786,6 +831,7 @@ async function syncPod(
 			//
 			// Pulled out so the hash backstop below can fall into the same push as
 			// an ordinary local-only edit, instead of a second copy of it.
+			let attempts = 0;
 			const pushLocalEdit = async () => {
 				if (!prev) return;
 				const wrapped =
@@ -803,16 +849,39 @@ async function syncPod(
 						`${path} (local edit, fenced source block no longer parses)`,
 					);
 				} else {
-					const before = (await hist?.keepPod(fetcher, prev.url)) ?? null;
+					const out = await outgoing(vault, f, wrapped ?? undefined);
+					if (out.hash === prev.hash) {
+						// Only the file's time moved: copied, restored, synced by something else.
+						state[path] = { ...prev, pod: r.modified, local: out.local };
+						return;
+					}
+					// The version about to be replaced: kept, and named in the PUT, so an
+					// edit landing on the pod since the listing is met rather than erased.
+					const pod = await readPod(fetcher, prev.url, entry.kind);
+					if (pod.hash && prev.hash && pod.hash !== prev.hash && attempts++ < 3) {
+						await bothChanged();
+						return;
+					}
+					const before = pod.bytes ? ((await hist?.keep(pod.bytes)) ?? null) : null;
+					if (hist && !before) {
+						throw new Error(`history: pod copy unreadable (${pod.status}), left as it is`);
+					}
 					const status = await push(
 						fetcher,
-						vault,
 						f,
 						prev.url,
 						state,
-						wrapped ?? undefined,
+						out,
+						pod.etag ? { 'if-match': pod.etag } : {},
 					);
-					if (status === null) {
+					if (status === 412 && attempts++ < 3) {
+						await bothChanged();
+						return;
+					}
+					if (status === 412) {
+						// Left dirty on purpose: the next run tries again.
+						report.skipped.push(`${path} (still changing on the pod, tried again next time)`);
+					} else if (status === null) {
 						pushedPaths.push(path);
 						report.pushed++;
 						await hist?.log(path, 'pushed', before, state[path]?.hash ?? null);
@@ -823,7 +892,7 @@ async function syncPod(
 				}
 			};
 
-			if (podChanged && localChanged) {
+			const bothChanged = async () => {
 				const remote = await readRemote(fetcher, r, entry.kind);
 				if (remote === null) {
 					report.skipped.push(`${path} (no read access)`);
@@ -876,8 +945,12 @@ async function syncPod(
 					hash: remote.hash,
 					share: prev?.share,
 				};
+			};
+
+			if (podChanged && localChanged) {
+				await bothChanged();
 			} else if (podChanged) {
-				await pull(vault, fetcher, entry, path, state, report, hist);
+				await pull(vault, fetcher, entry, path, state, report, hist, prev.local);
 			} else if (localChanged) {
 				await pushLocalEdit();
 			}
@@ -908,7 +981,7 @@ async function syncPod(
 					report.skipped.push(`${path} (deleted locally, pod refused)`);
 				}
 			} else {
-				await pull(vault, fetcher, entry, path, state, report, hist);
+				await pull(vault, fetcher, entry, path, state, report, hist, vault.getFileByPath(path)?.stat.mtime);
 			}
 		} else if (!entry && f) {
 			if (prev) {
@@ -925,8 +998,12 @@ async function syncPod(
 				);
 			} else {
 				const url = urlFor(root, prefix, path);
-				const status = await push(fetcher, vault, f, url, state);
-				if (status === null) {
+				const status = await push(fetcher, f, url, state, await outgoing(vault, f), {
+					'if-none-match': '*',
+				});
+				if (status === 412) {
+					report.skipped.push(`${path} (appeared on the pod during this sync, compared next time)`);
+				} else if (status === null) {
 					pushedPaths.push(path);
 					report.pushed++;
 					await hist?.log(path, 'pushed', null, state[path]?.hash ?? null);
@@ -946,7 +1023,7 @@ async function syncPod(
 	// the folder named in the summary. Iteration order is stable, so it stayed lost on
 	// every later run too. Nothing is recorded for the path, so the next run tries it
 	// again rather than reading it as synced.
-	for (const path of new Set(scoped ? dirty : [...remote.keys(), ...local.keys(), ...known])) {
+	for (const path of new Set(visited)) {
 		if (oversize.has(path) || frozen(path)) continue;
 		if (state[path] && absentPrefixes.some((a) => path.startsWith(a))) {
 			report.skipped.push(`${path} (its folder is not on the pod, left for a full sync)`);
@@ -1052,24 +1129,27 @@ async function appendLog(
 			.replace(/[\\/:*?"<>|]/g, '_');
 		const path = `${label}/${writer}.md`;
 		const vault = plugin.app.vault;
-		// Both checks, as in `writeFile`: the index and the disk disagree.
-		const file = vault.getFileByPath(path);
-		const old = file
-			? await vault.read(file)
-			: (await vault.adapter.exists(path))
-				? await vault.adapter.read(path)
-				: '';
-		await writeFile(vault, path, old + (old && !old.endsWith('\n') ? '\n' : '') + lines.join('\n') + '\n');
-		const written = vault.getFileByPath(path);
-		if (!written) throw new Error('not in the vault index yet');
-		const status = await push(
-			fetcher,
-			vault,
-			written,
-			root + `${LOG_DIR}/${encodeURIComponent(writer)}.md`,
-			plugin.state,
-		);
-		if (status !== null) throw new Error(`PUT refused: ${status}`);
+		const podUrl = root + `${LOG_DIR}/${encodeURIComponent(writer)}.md`;
+		// Added to the pod's copy, not to ours: another of the same person's devices
+		// writes this file too, and its lines are how others hear of its edits.
+		for (let attempt = 0; ; attempt++) {
+			const pod = await readPod(fetcher, podUrl, 'note');
+			if (!pod.bytes && pod.status !== 404) throw new Error(`pod copy unreadable (${pod.status})`);
+			const old = pod.bytes ? new TextDecoder().decode(pod.bytes) : '';
+			await writeFile(vault, path, old + (old && !old.endsWith('\n') ? '\n' : '') + lines.join('\n') + '\n');
+			const written = vault.getFileByPath(path);
+			if (!written) throw new Error('not in the vault index yet');
+			const status = await push(
+				fetcher,
+				written,
+				podUrl,
+				plugin.state,
+				await outgoing(vault, written),
+				pod.etag ? { 'if-match': pod.etag } : pod.bytes ? {} : { 'if-none-match': '*' },
+			);
+			if (status === null) break;
+			if (status !== 412 || attempt === 3) throw new Error(`PUT refused: ${status}`);
+		}
 		return path;
 	} catch (e) {
 		report.skipped.push(`${label} (sync log: ${(e as Error).message})`);
@@ -1078,7 +1158,7 @@ async function appendLog(
 }
 
 /** Where a new vault path goes on the pod. */
-function urlFor(root: string, prefix: string, path: string): string {
+export function urlFor(root: string, prefix: string, path: string): string {
 	// Per segment, not `encodeURI`: that leaves `,` `;` `&` `=` `+` `$` `@`
 	// raw, the server escapes them, and the DPoP proof signed over the raw
 	// URL stops matching — a 401 that reads as "no write access".
@@ -1117,25 +1197,29 @@ async function pruneEmptyFolders(
 	}
 }
 
-function parentUrl(url: string): string {
+/** The folder a note is in; a folder's own URL gives itself. */
+export function parentUrl(url: string): string {
 	return url.slice(0, url.lastIndexOf('/') + 1);
 }
 
 /**
  * What `walk` returns, from the named folders alone: the resources directly in
  * each, the ones that could not be listed, and `canWrite` if the root was among
- * them. A 404 goes to `absent` rather than `unreadable`.
+ * them. A 404 goes to `absent` rather than `unreadable`. A folder in one of them that
+ * `isNew` says yes to is walked whole.
  */
 async function listFolders(
 	fetcher: Fetcher,
 	root: string,
 	urls: string[],
 	absent: string[],
+	isNew: (folder: string) => boolean,
 ): Promise<Awaited<ReturnType<typeof walk>>> {
 	const folders = [...new Set(urls)];
 	const resources: PodResource[] = [];
 	const unreadable: { url: string; reason: string }[] = [];
 	let canWrite: boolean | undefined;
+	const fresh: string[] = [];
 	(await listAll(fetcher, folders)).forEach((listing, i) => {
 		const url = folders[i] as string;
 		if (listing.status === 'rejected') {
@@ -1146,7 +1230,14 @@ async function listFolders(
 		}
 		if (url === root) canWrite = listing.value.canWrite;
 		resources.push(...listing.value.children.filter((c) => !c.isContainer));
+		fresh.push(...listing.value.children.filter((c) => c.isContainer && isNew(c.url)).map((c) => c.url));
 	});
+	for (const url of fresh) {
+		if (folders.includes(url)) continue;
+		const inside = await walk(fetcher, url);
+		resources.push(...inside.resources);
+		unreadable.push(...inside.unreadable);
+	}
 	return { resources, unreadable, canWrite };
 }
 
@@ -1204,10 +1295,19 @@ async function pull(
 	state: SyncState,
 	report: Report,
 	hist: History | null,
+	/** The mtime the decision to pull was made on; undefined for no file. */
+	expected: number | undefined,
 ) {
 	const remote = await readRemote(fetcher, r, kind);
 	if (remote === null) {
 		report.skipped.push(`${r.url} (no read access)`);
+		return;
+	}
+	const prev = state[path];
+	if (prev && prev.pod === r.modified && prev.hash === remote.hash) return;
+	// Written to while the pod's copy was downloading: the next run compares both.
+	if (vault.getFileByPath(path)?.stat.mtime !== expected) {
+		report.skipped.push(`${path} (edited during this sync, compared next time)`);
 		return;
 	}
 	const before = (await hist?.keepLocal(path)) ?? null;
@@ -1228,20 +1328,46 @@ async function pull(
  * ACL and a 401 on a mangled URL are different fixes, and the user sees only this.
  * Not thrown because a read-only pod refuses every write, and one refusal must not
  * abandon the rest of the run — the remaining files, and every pod after this one.
- *
- * `wrapped` is the already-unwrapped body of a fenced note: what is on disk is our
- * frontmatter and fence, not the pod bytes, so the caller takes those off first and
- * hands over what the resource itself holds — along with the content type the fence
- * recorded, which beats what `mimeOf` guesses from a path that always ends in `.md`.
  */
 async function push(
 	fetcher: Fetcher,
-	vault: Vault,
 	file: TFile,
 	url: string,
 	state: SyncState,
-	wrapped?: { body: string; contentType: string },
+	{ body, type, local, hash }: Outgoing,
+	/** What must still be true on the pod for the write to go through; 412 if not. */
+	condition: Record<string, string>,
 ): Promise<number | null> {
+	const res = await fetcher(url, {
+		method: 'PUT',
+		headers: { 'content-type': type, ...condition },
+		body,
+	});
+	if (!res.ok) return res.status;
+	state[file.path] = { url, pod: '', local, hash, share: state[file.path]?.share };
+	return null;
+}
+
+interface Outgoing {
+	body: string | ArrayBuffer;
+	type: string;
+	/** The file's mtime, from before its content was read. */
+	local: number;
+	hash: string;
+}
+
+/**
+ * What a push of this file sends. `wrapped` is the already-unwrapped body of a fenced
+ * note: what is on disk is our frontmatter and fence, not the pod bytes, so the caller
+ * takes those off first and hands over what the resource itself holds — along with the
+ * content type the fence recorded, which beats what `mimeOf` guesses from a path that
+ * always ends in `.md`.
+ */
+async function outgoing(
+	vault: Vault,
+	file: TFile,
+	wrapped?: { body: string; contentType: string },
+): Promise<Outgoing> {
 	let type = mimeOf(file.path);
 	let body: string | ArrayBuffer;
 	// Taken before the body is read: `vault.read`/`readBinary` can straddle an
@@ -1266,20 +1392,30 @@ async function push(
 	} else {
 		body = await vault.readBinary(file);
 	}
-	const res = await fetcher(url, {
-		method: 'PUT',
-		headers: { 'content-type': type },
-		body,
-	});
-	if (!res.ok) return res.status;
-	state[file.path] = {
-		url,
-		pod: '',
-		local,
-		hash: await sha256Hex(body),
-		share: state[file.path]?.share,
+	return { body, type, local, hash: await sha256Hex(body) };
+}
+
+/**
+ * The pod's current copy: its bytes, the version to name in a conditional write, and
+ * its hash taken the way `readRemote` takes it, so the two compare. `bytes` is null
+ * when it could not be read, and `status` says why.
+ */
+async function readPod(
+	fetcher: Fetcher,
+	url: string,
+	kind: Kind,
+): Promise<{ bytes: ArrayBuffer | null; etag: string | null; hash: string | null; status: number }> {
+	const res = await fetcher(url, { headers: NO_CACHE });
+	if (!res.ok) return { bytes: null, etag: null, hash: null, status: res.status };
+	const bytes = await res.arrayBuffer();
+	const etag = res.headers.get('etag');
+	return {
+		bytes,
+		// A weak one (a proxy that compresses) never matches in `If-Match`.
+		etag: etag?.startsWith('W/') ? null : etag,
+		hash: await sha256Hex(kind === 'raw' ? bytes : new TextDecoder().decode(bytes)),
+		status: res.status,
 	};
-	return null;
 }
 
 function summarize(report: Report, authenticated: boolean): string {

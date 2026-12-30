@@ -19,7 +19,7 @@ globalThis.window = {
 const handlers = {};
 let layoutReady;
 const app = {
-	vault: { on: (name, cb) => ((handlers[name] ??= []).push(cb), {}) },
+	vault: { adapter: { exists: async () => false }, on: (name, cb) => ((handlers[name] ??= []).push(cb), {}) },
 	workspace: { onLayoutReady: (cb) => (layoutReady = cb) },
 };
 const emit = (name, path) => (handlers[name] ?? []).forEach((cb) => cb({ path }));

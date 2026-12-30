@@ -29,7 +29,7 @@ globalThis.window = {
 };
 let layoutReady;
 const app = {
-	vault: { on: () => ({}) },
+	vault: { adapter: { exists: async () => false }, on: () => ({}) },
 	workspace: { onLayoutReady: (cb) => (layoutReady = cb) },
 };
 const plugin = new SolidSyncPlugin(app);

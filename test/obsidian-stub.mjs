@@ -226,6 +226,7 @@ export class Plugin {
 	constructor(app) {
 		this.app = app;
 		this.data = null;
+		this.manifest = { dir: '.obsidian/plugins/solid-sync' };
 	}
 	registerEvent() {}
 	register() {}
@@ -249,6 +250,7 @@ export class Vault {
 		this.root = root;
 		this.adapter = {
 			exists: async (p) => fs.existsSync(path.join(root, p)),
+			read: async (p) => fs.readFileSync(path.join(root, p), 'utf8'),
 			write: async (p, data) => {
 				fs.mkdirSync(path.dirname(this.abs(p)), { recursive: true });
 				fs.writeFileSync(this.abs(p), data);
