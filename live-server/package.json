@@ -1,0 +1,25 @@
+{
+	"name": "solid-live-server",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Live co-typing for notes kept in a Solid pod.",
+	"type": "module",
+	"main": "server.js",
+	"engines": {
+		"node": ">=22"
+	},
+	"scripts": {
+		"start": "node server.js",
+		"test": "node test/run.js"
+	},
+	"license": "MIT",
+	"dependencies": {
+		"@hocuspocus/server": "^4.11.0",
+		"diff-match-patch": "^1.0.5",
+		"yjs": "^13.6.33"
+	},
+	"devDependencies": {
+		"@hocuspocus/provider": "^4.11.0",
+		"@solid/community-server": "^7.3.1"
+	}
+}
