@@ -4,7 +4,7 @@ Two parts. The first keeps a synced vault up to date on a computer that is alway
 
 ## Part 1: the runner
 
-**Done 2026-12-30** (plugin 0.9.0, not released yet), and running on a real vault. Measured against the real pod: a new note reached the folder in 0.8 s, an edit without a log line in 0.6 s, a local edit reached the pod in 2.5 s; an idle subscription stays open for more than 8 minutes. Left for part 2: leaving alone a note that is open in a live session.
+**Done 2026-12-30** (released as 0.9.0), and running on a real vault. Measured against the real pod: a new note reached the folder in 0.8 s, an edit without a log line in 0.6 s, a local edit reached the pod in 2.5 s; an idle subscription stays open for more than 8 minutes. Left for part 2: leaving alone a note that is open in a live session.
 
 `headless.cjs`, a Node program built from this repo, runs the plugin's own sync engine on a vault folder. It is the same code, given a small stand-in for the parts of Obsidian it uses.
 
