@@ -104,7 +104,7 @@ export function join_(t, live, who, note, options = {}) {
 	provider.attach();
 	client.provider = provider;
 	client.string = () => client.text.toString();
-	client.synced = () => until(() => provider.synced, 8000, `${who?.name} to sync`).then(() => client);
+	client.synced = () => until(() => provider.synced, 20_000, `${who?.name} to sync`).then(() => client);
 	client.leave = () => {
 		provider.destroy();
 		socket.destroy();

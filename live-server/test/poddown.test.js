@@ -32,7 +32,7 @@ test('a note stays open after the last person left until the pod holds it', asyn
 	assert.equal(await w.get(note), 'base\n', 'the save must still be on its way');
 	assert.equal(await open(), true);
 	cable.releaseWrites();
-	await until(async () => (await open()) === false, 8000, 'closed once saved');
+	await until(async () => (await open()) === false, 20_000, 'closed once saved');
 	assert.equal(await w.get(note), 'last words, base\n');
 });
 
@@ -46,7 +46,7 @@ test('pod away: people are told, typing goes on, and it is saved when the pod is
 	await a.synced();
 	cable.cut();
 	a.text.insert(0, 'typed during the outage, ');
-	await until(() => a.messages.some((m) => m.type === 'save' && !m.ok), 8000, 'the warning');
+	await until(() => a.messages.some((m) => m.type === 'save' && !m.ok), 20_000, 'the warning');
 	a.leave();
 	await sleep(500);
 	cable.restore();

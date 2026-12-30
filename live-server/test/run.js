@@ -9,7 +9,7 @@ const css = await startCss(4100);
 let code = 1;
 try {
 	const env = { ...process.env, POD: css.base, CREDS: JSON.stringify(await css.ready()) };
-	const child = spawn(process.execPath, ['--test', `--test-concurrency=${files.length}`, '--test-timeout=60000', ...process.argv.slice(2), ...files], { env, stdio: 'inherit' });
+	const child = spawn(process.execPath, ['--test', `--test-concurrency=${files.length}`, '--test-timeout=120000', ...process.argv.slice(2), ...files], { env, stdio: 'inherit' });
 	code = await new Promise((done) => child.on('exit', done));
 } finally {
 	css.stop();

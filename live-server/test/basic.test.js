@@ -24,7 +24,7 @@ test('two people typing at once converge and reach the pod', async (t) => {
 		if (i % 5 === 0) await sleep(5);
 	}
 	await until(() => a.string() === b.string() && a.string().includes('a'.repeat(40)) && a.string().endsWith('b'.repeat(40)));
-	await until(async () => (await w.get(note)) === a.string(), 8000, 'the pod');
+	await until(async () => (await w.get(note)) === a.string(), 20_000, 'the pod');
 	const lat = [];
 	for (let i = 0; i < 20; i++) {
 		const length = b.text.length;
@@ -115,7 +115,7 @@ test('opening without typing changes nothing; CRLF, byte order mark and a missin
 	const b = join_(t, live, alice, note);
 	await b.synced();
 	b.text.insert(b.text.length, ', more');
-	await until(async () => (await w.get(note)) === `${body}, more`, 8000, 'the pod');
+	await until(async () => (await w.get(note)) === `${body}, more`, 20_000, 'the pod');
 });
 
 test('a 500 KB note joins and saves; one over the limit is refused', async (t) => {

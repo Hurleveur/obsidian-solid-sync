@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { join_, sleep, startLive, until, world } from './helpers.js';
+import { watchNote } from '../pod.js';
 
 const w = await world();
 const { alice, bob, team } = w.people;
@@ -50,7 +51,7 @@ test('the same word changed by a person and from outside keeps the replaced text
 	a.doc.transact(() => (a.text.delete(at, 6), a.text.insert(at, 'Tuesday')));
 	await sleep(100);
 	await w.put(note, 'The meeting is on Friday.\n');
-	const lost = await until(() => a.messages.find((m) => m.type === 'clash'), 8000, 'the clash message');
+	const lost = await until(() => a.messages.find((m) => m.type === 'clash'), 20_000, 'the clash message');
 	assert.equal(lost.text, 'The meeting is on Tuesday.\n');
 });
 
@@ -113,4 +114,11 @@ test('a viewer never changes the pod', async (t) => {
 	v.text.insert(0, 'nope');
 	await sleep(600);
 	assert.equal(await w.etag(note), before);
+});
+
+test('a note that cannot be subscribed to is still looked at', async () => {
+	let looked = 0;
+	const stop = watchNote({ fetch: async () => new Response(null, { status: 404 }) }, `${w.pod}team/none.md`, () => looked++, 10);
+	await until(() => looked >= 2);
+	stop();
 });

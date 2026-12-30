@@ -136,6 +136,8 @@ export function watchNote(me, note, changed, retryMs) {
 			socket.onmessage = changed;
 			socket.onclose = again;
 		} catch {
+			// A note deleted before the subscription was up cannot be subscribed to.
+			changed();
 			again();
 		}
 	};

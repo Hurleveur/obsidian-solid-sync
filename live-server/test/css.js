@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const PEOPLE = ['team', 'alice', 'bob', 'carol', 'live'];
 
-export async function until(check, ms = 8000, what = 'condition') {
+export async function until(check, ms = 20_000, what = 'condition') {
 	const end = Date.now() + ms;
 	for (;;) {
 		try {

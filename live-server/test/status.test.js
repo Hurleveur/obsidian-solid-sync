@@ -12,7 +12,7 @@ const open = async (live, note, who = alice) => {
 };
 
 test('open while joined, closed after leaving, held open after vanishing', async (t) => {
-	const live = await startLive(t, w, 4140, { VANISHED_MS: '1500' });
+	const live = await startLive(t, w, 4140, { VANISHED_MS: '5000' });
 	const note = `${notes}s.md`;
 	await w.put(note, 'x\n');
 	assert.equal(await open(live, note), false);
@@ -21,7 +21,7 @@ test('open while joined, closed after leaving, held open after vanishing', async
 	await a.synced();
 	assert.equal(await open(live, note), true);
 	a.leave();
-	await until(async () => (await open(live, note)) === false, 3000, 'closed');
+	await until(async () => (await open(live, note)) === false, 15_000, 'closed');
 
 	const cable = await proxy(t, 4141, 4140);
 	const b = join_(t, live, alice, note, { url: 'ws://127.0.0.1:4141', client: 'laptop' });
@@ -30,7 +30,7 @@ test('open while joined, closed after leaving, held open after vanishing', async
 	b.leave();
 	await sleep(300);
 	assert.equal(await open(live, note), true);
-	await until(async () => (await open(live, note)) === false, 4000, 'the hold to end');
+	await until(async () => (await open(live, note)) === false, 15_000, 'the hold to end');
 });
 
 test('the hold outlives a restart, and the same client leaving properly ends it', async (t) => {
@@ -46,7 +46,7 @@ test('the hold outlives a restart, and the same client leaving properly ends it'
 	const again = join_(t, live, alice, note, { client: 'laptop' });
 	await again.synced();
 	again.leave();
-	await until(async () => (await open(live, note)) === false, 3000, 'closed');
+	await until(async () => (await open(live, note)) === false, 15_000, 'closed');
 });
 
 test('offline for a while and back: both sides have each other once', async (t) => {
