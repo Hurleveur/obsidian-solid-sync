@@ -41,6 +41,8 @@ export async function start(config) {
 	const me = await login(config.issuer, config.clientId, config.clientSecret);
 	const notes = new Map();
 	const vanished = new Map();
+	// Notes a stopped process left unsaved, until they are loaded again.
+	const owed = new Set();
 	let stopping = false;
 
 	const file = (url) => join(config.dataDir, `${createHash('sha256').update(url).digest('hex')}.json`);
@@ -138,6 +140,7 @@ export async function start(config) {
 
 	function flush(note) {
 		clearTimeout(note.retry);
+		note.saving++;
 		return queued(note, async () => {
 			try {
 				await save(note);
@@ -154,13 +157,15 @@ export async function start(config) {
 				tell(note, { type: 'save', ok: false, reason: error.message });
 				if (!stopping) note.retry = setTimeout(() => flush(note), note.wait);
 				note.wait = Math.min(note.wait * 2, config.retryMs * 60);
+			} finally {
+				note.saving--;
 			}
 		});
 	}
 
 	async function load(doc, url) {
 		const saved = stored(file(url));
-		const note = { url, doc, queue: Promise.resolve(), wait: config.retryMs, clients: new Map(), base: '', clashes: [] };
+		const note = { url, doc, queue: Promise.resolve(), wait: config.retryMs, saving: 0, clients: new Map(), base: '', clashes: [] };
 		if (saved) {
 			const { state, clients, ...rest } = saved;
 			Object.assign(note, rest);
@@ -184,6 +189,7 @@ export async function start(config) {
 			}
 		}
 		notes.set(url, note);
+		owed.delete(url);
 		doc.on('update', () => persist(note));
 		const check = () =>
 			queued(note, async () => {
@@ -199,6 +205,10 @@ export async function start(config) {
 
 	function isOpen(url) {
 		if (server.hocuspocus.documents.get(url)?.getConnectionsCount()) return true;
+		// Also while the pod does not hold the text yet: a sync comparing its file
+		// with the older copy there would file a conflict.
+		const note = notes.get(url);
+		if (owed.has(url) || (note && (note.saving || note.failing || dirty(note)))) return true;
 		const gone = vanished.get(url);
 		for (const [client, until] of gone ?? []) if (until < Date.now()) gone.delete(client);
 		return !!gone?.size;
@@ -327,14 +337,13 @@ export async function start(config) {
 
 	// What a stopped process still owed: people who were connected count as vanished,
 	// and text that never reached the pod is saved now.
-	const owed = [];
 	for (const name of readdirSync(config.dataDir).filter((n) => n.endsWith('.json'))) {
 		const saved = stored(join(config.dataDir, name));
 		if (!allowedNote(saved.url, config.pods)) continue;
 		for (const client of saved.clients) vanish(saved.url, client);
 		const doc = new Y.Doc();
 		Y.applyUpdate(doc, Buffer.from(saved.state, 'base64'));
-		if (!saved.deleted && doc.getText('content').toString() !== saved.base) owed.push(saved.url);
+		if (!saved.deleted && doc.getText('content').toString() !== saved.base) owed.add(saved.url);
 		doc.destroy();
 	}
 

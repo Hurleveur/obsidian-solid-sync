@@ -117,6 +117,9 @@ export function join_(t, live, who, note, options = {}) {
 export async function proxy(t, port, target) {
 	const sockets = new Set();
 	let down = false;
+	// Saves wait here while the pod is "slow"; every other request goes through.
+	let slow = null;
+	let release = () => {};
 	const server = net.createServer((a) => {
 		if (down) return a.destroy();
 		const b = net.connect(target, '127.0.0.1');
@@ -124,8 +127,16 @@ export async function proxy(t, port, target) {
 			sockets.add(x);
 			x.on('error', () => {});
 			x.on('close', () => (sockets.delete(x), y.destroy()));
-			x.pipe(y);
 		}
+		b.pipe(a);
+		a.on('data', async (chunk) => {
+			if (slow && chunk.toString('latin1', 0, 4) === 'PUT ') {
+				a.pause();
+				await slow;
+				a.resume();
+			}
+			b.write(chunk);
+		});
 	});
 	await new Promise((r) => server.listen(port, '127.0.0.1', r));
 	const cut = () => {
@@ -133,5 +144,7 @@ export async function proxy(t, port, target) {
 		for (const s of sockets) s.destroy();
 	};
 	t.after(() => (cut(), server.close()));
-	return { cut, restore: () => (down = false) };
+	const holdWrites = () => (slow = new Promise((r) => (release = r)));
+	const releaseWrites = () => ((slow = null), release());
+	return { cut, restore: () => (down = false), holdWrites, releaseWrites };
 }
