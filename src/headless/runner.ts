@@ -13,6 +13,7 @@ import type SolidSyncPlugin from '../main';
 import type { LastRun } from '../main';
 import { assignInPlace, clone, mergeData } from '../merge';
 import { HEARTBEAT_MS, readRunner, REQUEST_FILE, RUNNER_FILE, type RunnerStatus } from '../runner-file';
+import { LIVE_RECHECK_MS } from '../live-status';
 import { migrateSettings, type SolidSyncSettings } from '../settings';
 import { anonymousFetch, createFetcher, listContainer, NO_CACHE, type Fetcher } from '../solid';
 import { ignoreMatcher, isSyncTrigger, LOG_DIR, parentUrl, podPrefix, runSync, urlFor, type SyncState } from '../sync';
@@ -35,6 +36,7 @@ export class Runner {
 	state: SyncState = {};
 	lastRun?: LastRun;
 	lastSkipped: string[] = [];
+	held = new Set<string>();
 	readonly app: { vault: Vault; fileManager: { trashFile: (f: { path: string }) => Promise<void> } };
 	/** Every request that would have changed a pod, in a dry run. */
 	readonly planned: string[] = [];
@@ -128,6 +130,7 @@ export class Runner {
 			return new Response(null, { status: 200 });
 		};
 		fetcher.webId = inner.webId;
+		fetcher.ticket = inner.ticket;
 		return fetcher;
 	}
 
@@ -149,6 +152,7 @@ export class Runner {
 				}
 			};
 			fetcher.webId = inner.webId;
+			fetcher.ticket = inner.ticket;
 			const result = await runSync(this as unknown as SolidSyncPlugin, scope, fetcher);
 			this.lastRun = { at: new Date().toISOString(), result, skipped: this.lastSkipped };
 			// The same outcome again is not worth a write of the whole record.
@@ -191,6 +195,8 @@ export async function keepInSync(root: string, { every, watch, log = console.log
 	const logs = new Map<string, string>();
 	/** The pods whose log folder may be read, or is not there yet. */
 	const logged = new Set<string>();
+	/** Looks again at notes left alone because someone was typing in them live. */
+	let liveCheck: ReturnType<typeof setTimeout> | undefined;
 	let failures = 0;
 	let lastLeft = '';
 
@@ -303,6 +309,14 @@ export async function keepInSync(root: string, { every, watch, log = console.log
 			}
 			lastLeft = left;
 		}
+		clearTimeout(liveCheck);
+		if (runner.held.size) {
+			const held = [...runner.held];
+			liveCheck = setTimeout(() => {
+				for (const url of held) announced.add(url);
+				wake(0);
+			}, LIVE_RECHECK_MS);
+		}
 		chooseTopics();
 		beat();
 	};
@@ -369,6 +383,7 @@ export async function keepInSync(root: string, { every, watch, log = console.log
 		stopped = true;
 		clearTimeout(timer);
 		clearTimeout(settle);
+		clearTimeout(liveCheck);
 		clearInterval(heartbeat);
 		clearInterval(timed);
 		unwatch();

@@ -13,6 +13,7 @@
 
 import { Notice, TFile, Vault, normalizePath } from 'obsidian';
 import type SolidSyncPlugin from './main';
+import { HOLD_MS, isOpenLive } from './live-status';
 import { History, sha256Hex } from './history';
 import { applySharing, parseMembers, sharedTarget, wantedAccess, type ShareRecord } from './share';
 import type { PodConfig } from './settings';
@@ -45,6 +46,8 @@ export interface FileState {
 	hash?: string;
 	/** The note's own `.acl` as this device last left it; carried over every rewrite. */
 	share?: ShareRecord;
+	/** Since when a change waits for a live typing server that does not answer. */
+	held?: string;
 }
 
 export type SyncState = Record<string, FileState>;
@@ -62,6 +65,8 @@ interface Report {
 	 * thousands of them — naming each would bury the skips that need acting on.
 	 */
 	ignored: number;
+	/** Pod addresses left alone because someone is, or may be, typing in them live. */
+	held: Set<string>;
 }
 
 /**
@@ -524,6 +529,7 @@ export async function runSync(
 		conflicts: [],
 		skipped: [],
 		ignored: 0,
+		held: new Set(),
 	};
 
 	if (teamSync && !scoped) await applyRoster(plugin, fetcher, report.skipped);
@@ -550,6 +556,7 @@ export async function runSync(
 	// or why. Hand the reasons back so the settings tab can show them: a skip is the
 	// one outcome the user has to act on, and it is the one they cannot see.
 	plugin.lastSkipped = report.skipped;
+	plugin.held = report.held;
 	await plugin.saveState();
 	return summarize(report, authenticated);
 }
@@ -812,15 +819,42 @@ async function syncPod(
 	// --- decide per path ------------------------------------------------------
 	const pushedPaths: string[] = [];
 	const deletedPaths: string[] = [];
+	let liveSilent = false;
+	const isLive = async (path: string, url: string): Promise<boolean> => {
+		const server = plugin.settings.liveServer;
+		if (!server || !authenticated || !path.endsWith('.md')) return false;
+		// Asked once per run when it does not answer: each question waits for its timeout.
+		const open = liveSilent ? null : await isOpenLive(server, fetcher, url);
+		const prev = state[path];
+		if (open === null) {
+			liveSilent = true;
+			// Without a record here the worst a sync does is add a conflict copy.
+			if (!prev) return false;
+			prev.held ??= new Date().toISOString();
+			if (Date.now() - Date.parse(prev.held) >= HOLD_MS) return false;
+			report.skipped.push(`${path} (the live typing server does not answer, held since ${prev.held})`);
+		} else {
+			if (prev) delete prev.held;
+			if (!open) return false;
+		}
+		report.held.add(url);
+		return true;
+	};
 	const syncPath = async (path: string) => {
 		const entry = remote.get(path);
 		const r = entry?.r;
 		const f = local.get(path);
 		const prev = state[path];
+		const podChanged = !prev || prev.pod !== r?.modified || named.has(path);
+		const localChanged = !prev || prev.local !== f?.stat.mtime;
+
+		// Somebody is typing in it together with others: the live server has the text
+		// that counts and saves it, and a file written under an open editor would be
+		// typed into the session as an edit. Without a file here, only our deleting it
+		// on the pod could disturb them.
+		if (r && (f || (prev && pushDeletions)) && (podChanged || localChanged) && (await isLive(path, r.url))) return;
 
 		if (entry && r && f) {
-			const podChanged = !prev || prev.pod !== r.modified || named.has(path);
-			const localChanged = !prev || prev.local !== f.stat.mtime;
 
 			// Gated on `authenticated`, not `writable`, and not on the resource's
 			// kind: writing an existing resource — RDF or not — needs permission on

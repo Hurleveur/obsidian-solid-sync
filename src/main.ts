@@ -5,6 +5,7 @@ import {
 	syncIntervalMs,
 	type SolidSyncSettings,
 } from './settings';
+import { LIVE_RECHECK_MS } from './live-status';
 import { assignInPlace, clone, mergeData } from './merge';
 import { readRunner, REQUEST_FILE, RUNNER_FILE, type RunnerStatus } from './runner-file';
 import { ignoreMatcher, isSyncTrigger, runSync, type SyncState } from './sync';
@@ -38,9 +39,12 @@ export default class SolidSyncPlugin extends Plugin {
 	lastRun?: LastRun;
 	/** Filled by the run in flight; only a completed one reaches `lastRun`. */
 	lastSkipped: string[] = [];
+	/** Pod addresses the last run left alone because someone was typing in them live. */
+	held = new Set<string>();
 	private syncing = false;
 	private pending?: number;
 	private timer?: number;
+	private liveCheck?: number;
 	private quietUntil = 0;
 	/** A trigger-worthy edit landed while a run was already past that file. */
 	private missedDuringSync = false;
@@ -59,7 +63,10 @@ export default class SolidSyncPlugin extends Plugin {
 		});
 		this.addSettingTab(new SolidSyncSettingTab(this.app, this));
 
-		this.register(() => window.clearTimeout(this.pending));
+		this.register(() => {
+			window.clearTimeout(this.pending);
+			window.clearTimeout(this.liveCheck);
+		});
 
 		// Until layout-ready Obsidian fires `create` for every existing file, and each
 		// one would schedule a sync on top of the startup one.
@@ -141,7 +148,7 @@ export default class SolidSyncPlugin extends Plugin {
 		}
 		const notice = manual ? new Notice('Syncing pod…', 0) : null;
 		try {
-			const result = await runSync(this, !full);
+			const result = await runSync(this, full ? false : [...this.held]);
 			this.lastRun = {
 				at: new Date().toISOString(),
 				result,
@@ -160,6 +167,12 @@ export default class SolidSyncPlugin extends Plugin {
 			this.quietUntil = Date.now() + QUIET_AFTER_SYNC_MS;
 			await this.saveSettings();
 			window.setTimeout(() => notice?.hide(), 8000);
+			window.clearTimeout(this.liveCheck);
+			if (this.held.size) {
+				this.liveCheck = window.setTimeout(() => {
+					if (!this.syncing) void this.sync();
+				}, LIVE_RECHECK_MS);
+			}
 			if (this.missedDuringSync) {
 				// Same debounce as any other change; an unchanged file won't push
 				// again (state already carries its synced mtime and hash), so this

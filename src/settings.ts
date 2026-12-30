@@ -35,6 +35,8 @@ export interface SolidSyncSettings {
 	syncEveryMinutes: number;
 	/** Append what this device pushed or deleted to `_sync-log/<you>.md` in each pod folder. */
 	syncLog: boolean;
+	/** Address of the team's live typing server. Empty: every note syncs as a file. */
+	liveServer: string;
 	/** Keep every file the sync overwrites or deletes, on this device only. */
 	history: boolean;
 	/** Files larger than this are left alone on both sides. 0 disables the limit. */
@@ -66,6 +68,7 @@ export const DEFAULT_SETTINGS: SolidSyncSettings = {
 	syncOnChange: false,
 	syncEveryMinutes: 10,
 	syncLog: true,
+	liveServer: '',
 	history: true,
 	maxFileMB: 10,
 	ignore: [],
@@ -828,6 +831,18 @@ export class SolidSyncSettingTab extends PluginSettingTab {
 				t
 					.setValue(this.plugin.settings.syncLog)
 					.onChange((v) => this.set('syncLog', v)),
+			);
+
+		new Setting(containerEl)
+			.setName('Live typing server')
+			.setDesc(
+				'Optional. The address of a live typing server your team runs beside its pods. Notes open in a live session are left alone by the sync until everybody has left them.',
+			)
+			.addText((t) =>
+				t
+					.setPlaceholder('https://live.example')
+					.setValue(this.plugin.settings.liveServer)
+					.onChange((v) => this.set('liveServer', v.trim())),
 			);
 
 		new Setting(containerEl)
