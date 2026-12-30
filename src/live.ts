@@ -38,6 +38,11 @@ export interface LiveOptions {
 	/** Whether the file holds edits that never reached the pod. */
 	hasUnsyncedEdits(noteUrl: string): boolean | Promise<boolean>;
 	/**
+	 * Whether `text` is what this device last synced. Edits made here on top of it are
+	 * then nobody else's concern, and are typed into the session instead of set aside.
+	 */
+	isLastSynced?(noteUrl: string, text: string): Promise<boolean>;
+	/**
 	 * Awaited before the disconnect of a note that was joined: record `text` as synced.
 	 * `acknowledged` is false when the live server has not confirmed every local change.
 	 */
@@ -63,6 +68,11 @@ const FINAL = ['permission-denied', 'too large'];
 const RETRY_MS = 2000;
 /** How long a leave waits for the server to confirm the last keystrokes. */
 const ACK_MS = 2000;
+/**
+ * Before edits made here are typed into the session: a sync that started just before it
+ * may be uploading the same words, and the server would then add them a second time.
+ */
+const UPLOAD_MS = 1500;
 
 interface Session {
 	url: string;
@@ -153,6 +163,13 @@ export class LiveSessions {
 	/** Whether the note has a session, joining and leaving included: a sync must leave it alone. */
 	isLive(noteUrl: string): boolean {
 		return this.sessions.has(noteUrl) || this.leaving.has(noteUrl);
+	}
+
+	/** The session's text, once the server has every change made here; otherwise nothing. */
+	confirmed(noteUrl: string): string | undefined {
+		const session = this.sessions.get(noteUrl);
+		if (!session?.joined || session.dead || session.lostAt !== null) return undefined;
+		return session.readOnly || session.provider.unsyncedChanges === 0 ? session.text.toJSON() : undefined;
 	}
 
 	/**
@@ -269,6 +286,7 @@ export class LiveSessions {
 		// A leave of this note that is still recording decides what counts as unsynced.
 		await this.leaving.get(session.url);
 		let kept: string | undefined;
+		let waited = false;
 		for (;;) {
 			if (!here()) return false;
 			const local = view.state.doc.toString();
@@ -278,6 +296,23 @@ export class LiveSessions {
 				local !== kept &&
 				// A second pane only repeats the file, unless someone typed in it meanwhile.
 				(local !== before || (!shown && (await this.options.hasUnsyncedEdits(session.url))));
+			const theirs = session.text.toJSON();
+			if (atRisk && !session.readOnly && (await this.options.isLastSynced?.(session.url, theirs))) {
+				if (!waited) {
+					waited = true;
+					await new Promise((resolve) => window.setTimeout(resolve, UPLOAD_MS));
+					continue;
+				}
+				if (!here()) return false;
+				// Somebody typed while we asked: look again.
+				if (session.text.toJSON() !== theirs) continue;
+				const { from, to, insert } = difference(theirs, view.state.doc.toString());
+				session.doc.transact(() => {
+					session.text.delete(from, to - from);
+					session.text.insert(from, insert);
+				});
+				break;
+			}
 			if (atRisk) {
 				await this.options.onConflict(session.url, local);
 				kept = local;

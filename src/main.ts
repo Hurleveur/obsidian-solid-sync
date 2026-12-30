@@ -5,6 +5,7 @@ import {
 	syncIntervalMs,
 	type SolidSyncSettings,
 } from './settings';
+import { LiveTyping } from './live-typing';
 import { LIVE_RECHECK_MS } from './live-status';
 import { assignInPlace, clone, mergeData } from './merge';
 import { readRunner, REQUEST_FILE, RUNNER_FILE, type RunnerStatus } from './runner-file';
@@ -41,6 +42,7 @@ export default class SolidSyncPlugin extends Plugin {
 	lastSkipped: string[] = [];
 	/** Pod addresses the last run left alone because someone was typing in them live. */
 	held = new Set<string>();
+	live?: LiveTyping;
 	private syncing = false;
 	private pending?: number;
 	private timer?: number;
@@ -84,7 +86,15 @@ export default class SolidSyncPlugin extends Plugin {
 			);
 			if (this.settings.syncOnStartup && this.configured()) void this.sync(false, true);
 			this.restartTimer();
+			this.restartLive();
 		});
+		this.register(() => void this.live?.stop());
+	}
+
+	/** Without a live server nothing of it exists: no status bar item, no listeners. */
+	restartLive() {
+		if (this.live) this.live.restart();
+		else if (this.settings.liveServer) this.live = new LiveTyping(this);
 	}
 
 	private configured() {
@@ -148,7 +158,7 @@ export default class SolidSyncPlugin extends Plugin {
 		}
 		const notice = manual ? new Notice('Syncing pod…', 0) : null;
 		try {
-			const result = await runSync(this, full ? false : [...this.held]);
+			const result = await runSync(this, !full);
 			this.lastRun = {
 				at: new Date().toISOString(),
 				result,

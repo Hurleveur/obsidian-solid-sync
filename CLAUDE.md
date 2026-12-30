@@ -26,8 +26,11 @@ is true about *this* plugin.
 - A bug only reproducible in real Obsidian is still reproducible here — model the API
   difference in the stub rather than concluding the plugin logic is clean.
 
+- `test/live-plugin.mjs` and `test/live-obsidian.mjs` drive real Obsidian under xvfb, outside `run.mjs`. Run both after touching `src/live*.ts` or the way `sync.ts` holds a note.
+
 ## Sync invariants
 
+- A note open in a live session is left alone on both sides and kept in `plugin.held`, which every scoped run visits again. A run that dropped it would leave the last text unpulled.
 - `state` is keyed by vault path, not by URL. Anything reading `state[path]` must
   check the entry's `url` still starts with this pod's root.
 - Anything walking `state` under a pod's folder must skip `claimed()` paths — a

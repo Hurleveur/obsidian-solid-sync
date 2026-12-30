@@ -9,6 +9,14 @@ export const refuse = (reason = 'permission-denied') => Object.assign(new Error(
 
 export const podPrefixes = (list) => list.split(/\s+/).filter(Boolean).map((p) => new URL(p.endsWith('/') ? p : `${p}/`).href);
 
+const decode = (s) => {
+	try {
+		return decodeURIComponent(s);
+	} catch {
+		return '';
+	}
+};
+
 /** The guard against being pointed at other people's or internal servers: runs before any request. */
 export function allowedNote(name, prefixes) {
 	let url;
@@ -20,6 +28,8 @@ export function allowedNote(name, prefixes) {
 	return (
 		// only the canonical spelling: no dot segments, and one session per note
 		url.href === name &&
+		// a pod answers to `a,b.md` and `a%2Cb.md` alike
+		url.pathname.split('/').every((s) => encodeURIComponent(decode(s)) === s) &&
 		/^https?:$/.test(url.protocol) &&
 		!url.username && !url.password && !url.search && !url.hash &&
 		!/%2f|%5c|%2e/i.test(url.pathname) &&

@@ -269,6 +269,19 @@ Notes deleted on a pod go to the vault's `.trash` folder.
 
 **Turning it off.** `systemctl --user disable --now pod-sync`. The plugin goes back to syncing whenever Obsidian is open.
 
+## Live typing
+
+Several people can type in one note at the same time and see each other's cursors, while the note stays an ordinary Markdown file on the pod. It is optional and off until you name a server: a pod only stores files, so someone has to run the small program in [`live-server/`](live-server/README.md) beside the pods and give it access to the folders.
+
+Once the server runs, everyone who wants to type live puts its address in **Live typing server** in the settings. There is nothing to press after that. Opening a synced note joins it, and the status bar shows **Live**. The pod decides who may join: someone who may only read a note can watch it, and someone who may not read it is refused.
+
+- The live server saves an open note to the pod, and the ordinary sync leaves that note alone until everyone has closed it. The final text then reaches the vaults where the note was closed.
+- If your connection drops, you can go on typing. Your words join the others' when you are back. After 5 minutes the note becomes an ordinary file again, and if someone else changed it meanwhile your version is kept beside it as a conflict copy.
+- If the live server does not answer, a changed note waits for 10 minutes and then syncs as it would without one.
+- Other apps can go on writing the note on the pod. Their edit appears in the open editors.
+
+Only synced Markdown notes can be typed in live. It has been tested on desktop, against a local Community Solid Server, and not yet on a phone.
+
 ## How it works
 
 - `.md` resources sync both ways, byte for byte, with no injected frontmatter — except
@@ -564,7 +577,16 @@ node test/run.mjs                 # every suite, against a throwaway server it s
 node test/run.mjs scoped runner   # some of them
 ```
 
-It builds the test bundles, starts a local Community Solid Server with throwaway
+Live typing is tested in two real Obsidian windows, hidden in a virtual display. These need Obsidian and `xvfb` installed, and are not part of `run.mjs`:
+
+```bash
+(cd live-server && npm ci && npm test)
+npm run build
+env -u WAYLAND_DISPLAY xvfb-run -a node test/live-plugin.mjs     # the plugin as installed, beside the runner
+env -u WAYLAND_DISPLAY xvfb-run -a node test/live-obsidian.mjs   # the editor session alone
+```
+
+`run.mjs` builds the test bundles, starts a local Community Solid Server with throwaway
 accounts, and stops it at the end. Set `SOLID_SERVER` to an installed
 `community-solid-server` to skip the download. The rest of this section is what each
 suite checks, and how to run one by hand.

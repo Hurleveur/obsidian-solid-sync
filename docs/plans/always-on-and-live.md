@@ -26,6 +26,10 @@ Two parts. The first keeps a synced vault up to date on a computer that is alway
 
 ## Part 2: live typing
 
+**Built and tested on a local pod, 2026-12-30.** Not yet used on a real pod or a phone. `src/live-typing.ts` decides which open notes join a session. `test/live-plugin.mjs` runs every case under "Done when" with the plugin as people install it.
+
+**Known limit.** The live server writes no sync log, so a runner that is not watching a note directly learns of an edit typed live by others at its next full check, not within seconds.
+
 `live-server/`, a small Hocuspocus server run beside the pod, with its own WebID, and `src/live.ts` in the plugin.
 
 **The contract between them.**

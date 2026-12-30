@@ -120,6 +120,18 @@ try {
 	assert.equal(await body(NAME), 'while it is down\n');
 	assert.equal(runner.state[`Pod/${NAME}`].held, undefined);
 	ok('and lets it go after ten minutes');
+
+	mode = 'answers';
+	open.add(URL_);
+	await sleep(1100);
+	await put(NAME, 'typed by the others\n');
+	await run([URL_]);
+	await run([ROOT + 'other.md']);
+	assert.deepEqual([...runner.held], [URL_], 'a run about another note forgot the one that waits');
+	open.clear();
+	await run([ROOT + 'other.md']);
+	assert.equal(read(NAME), 'typed by the others\n');
+	ok('a note only the others typed in arrives once they left, whatever else synced meanwhile');
 } finally {
 	live.close();
 	for (const r of (await walk(their, ROOT)).resources) await their(r.url, { method: 'DELETE' });

@@ -292,7 +292,7 @@ export function ownedBy(
 const CONFLICT_COPY = / \(pod conflict [^)]*\)(\.[^./]+)?$/;
 
 /** Tag goes before the extension, so the copy stays the same kind of file. */
-function conflictPath(path: string, podModified: string): string {
+export function conflictPath(path: string, podModified: string): string {
 	const tag = ` (pod conflict ${podModified.replace(/[:.]/g, '-') || 'unknown'})`;
 	const dot = path.lastIndexOf('.');
 	return dot > path.lastIndexOf('/')
@@ -500,7 +500,8 @@ export async function runSync(
 	login?: Fetcher,
 ): Promise<string> {
 	const scoped = scope !== false;
-	const announced = Array.isArray(scope) ? scope : [];
+	// A note left alone while it is typed in is asked about on every run until it is let go.
+	const announced = [...new Set([...(Array.isArray(scope) ? scope : []), ...(plugin.held ?? [])])];
 	const { issuer, clientId, clientSecret, roster, teamSync } = plugin.settings;
 	const first = plugin.settings.pods.find((p) => p.url && p.folder);
 	const authenticated = Boolean(clientId && clientSecret);
@@ -821,6 +822,11 @@ async function syncPod(
 	const deletedPaths: string[] = [];
 	let liveSilent = false;
 	const isLive = async (path: string, url: string): Promise<boolean> => {
+		// Joining, the server may not know it yet.
+		if (plugin.live?.isLive(url)) {
+			report.held.add(url);
+			return true;
+		}
 		const server = plugin.settings.liveServer;
 		if (!server || !authenticated || !path.endsWith('.md')) return false;
 		// Asked once per run when it does not answer: each question waits for its timeout.

@@ -40,6 +40,7 @@ const bareVault = () => {
 		settings: migrateSettings({}),
 		synced: 0,
 		async saveSettings() {},
+		restartLive() {},
 		async saveState() {},
 		async sync() {
 			plugin.synced++;

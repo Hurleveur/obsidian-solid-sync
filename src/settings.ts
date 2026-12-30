@@ -662,6 +662,7 @@ export class SolidSyncSettingTab extends PluginSettingTab {
 				await this.set('clientId', creds.clientId);
 				await this.set('clientSecret', creds.clientSecret);
 				await this.set('webId', webId);
+				this.plugin.restartLive();
 				this.display();
 			},
 			async ({ pod, team }) => {
@@ -836,14 +837,16 @@ export class SolidSyncSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName('Live typing server')
 			.setDesc(
-				'Optional. The address of a live typing server your team runs beside its pods. Notes open in a live session are left alone by the sync until everybody has left them.',
+				'Optional. The address of a live typing server your team runs beside its pods. A note you open is then shared as you type, and the sync leaves it alone until everybody has closed it.',
 			)
-			.addText((t) =>
-				t
-					.setPlaceholder('https://live.example')
-					.setValue(this.plugin.settings.liveServer)
-					.onChange((v) => this.set('liveServer', v.trim())),
-			);
+			.addText((t) => {
+				t.setPlaceholder('https://live.example').setValue(this.plugin.settings.liveServer);
+				// Once it is finished, not per letter: whatever stands here is contacted.
+				t.inputEl.onchange = async () => {
+					await this.set('liveServer', t.inputEl.value.trim());
+					this.plugin.restartLive();
+				};
+			});
 
 		new Setting(containerEl)
 			.setName('Keep local history')

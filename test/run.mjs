@@ -81,7 +81,8 @@ const own = {
 	repoint: { POD_URL: `${SERVER}first/rp-a/`, POD_URL_2: `${SERVER}first/rp-b/` },
 };
 
-const helpers = ['run', 'obsidian-stub', 'sync.bundle', 'headless.bundle'];
+// The live ones need real Obsidian windows: see their first lines.
+const helpers = ['live-obsidian', 'live-plugin', 'live-windows', 'run', 'obsidian-stub', 'sync.bundle', 'headless.bundle'];
 const all = fs.readdirSync(dir).filter((f) => f.endsWith('.mjs')).map((f) => f.slice(0, -4)).filter((n) => !helpers.includes(n));
 const names = process.argv.slice(2).length ? process.argv.slice(2) : all;
 const failed = [];
