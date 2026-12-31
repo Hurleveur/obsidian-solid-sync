@@ -125,8 +125,11 @@ try {
 	ok('...and nobody has a conflict copy', !conflicts(a).length && !conflicts(b).length && file(b) === last, JSON.stringify([conflicts(a), conflicts(b)]));
 
 	// --- B's Obsidian dies while A goes on --------------------------------------
+	await live.kill();
 	await Promise.all([open(a), open(b)]);
-	await holds(async () => (await bar(a)) === 'Live' && (await bar(b)) === 'Live');
+	await sleep(1000);
+	await live.start();
+	ok('opened while the live server was away for a moment: live within seconds', await holds(async () => (await bar(a)) === 'Live' && (await bar(b)) === 'Live'), await show());
 	await b.cursor('After Ana left.');
 	await b.type(' Last words of Ben.');
 	await sleep(8500);

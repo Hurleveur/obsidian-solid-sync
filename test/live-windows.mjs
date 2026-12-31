@@ -46,7 +46,8 @@ export async function openWindow({ root, cleanup, name, port, files, plugin: { i
 	const pane = (i) => `app.workspace.getLeavesOfType('markdown')[${i}].view.editor.cm`;
 	return {
 		vault,
-		quit: () => process.kill(-child.pid, 'SIGTERM'),
+		// Not SIGTERM: Obsidian then aborts on its way out, and the desktop reports a crash.
+		quit: () => process.kill(-child.pid, 'SIGKILL'),
 		ev,
 		send,
 		file: (f = 'plan.md') => fs.readFileSync(`${vault}/${f}`, 'utf8'),

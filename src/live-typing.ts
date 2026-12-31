@@ -8,7 +8,7 @@ import type { EditorView } from '@codemirror/view';
 import { MarkdownView, Notice } from 'obsidian';
 import { sha256Hex } from './history';
 import { LiveSessions, type LiveStatus } from './live';
-import { isOpenLive, LIVE_RECHECK_MS, liveName } from './live-status';
+import { isOpenLive, liveName } from './live-status';
 import type SolidSyncPlugin from './main';
 import { createFetcher, type Fetcher } from './solid';
 import { conflictPath, stripReadOnly } from './sync';
@@ -19,6 +19,9 @@ const RECORD_MS = 5_000;
 const SAVED_MS = 4_000;
 /** A note the live server will not take is not offered again for this long. */
 const REFUSED_MS = 10 * 60_000;
+
+/** A server that was away for a moment is asked again soon: until then, typing is an ordinary edit. */
+const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 
 const LABEL: Record<LiveStatus, string> = {
 	connecting: 'Live: connecting',
@@ -63,13 +66,19 @@ export class LiveTyping {
 	private readonly recording = new Map<string, number>();
 	private readonly bar: HTMLElement;
 	private retry?: number;
+	private tries = 0;
 
 	constructor(private readonly plugin: SolidSyncPlugin) {
 		this.bar = plugin.addStatusBarItem();
 		plugin.registerEditorExtension(this.extensions);
 		const { workspace, vault } = plugin.app;
 		const refresh = () => this.refresh();
-		plugin.registerEvent(workspace.on('file-open', refresh));
+		plugin.registerEvent(
+			workspace.on('file-open', () => {
+				this.tries = 0;
+				this.refresh();
+			}),
+		);
 		plugin.registerEvent(workspace.on('layout-change', refresh));
 		plugin.registerEvent(workspace.on('active-leaf-change', refresh));
 		plugin.registerEvent(vault.on('rename', refresh));
@@ -115,6 +124,7 @@ export class LiveTyping {
 
 	async stop() {
 		window.clearTimeout(this.retry);
+		this.tries = 0;
 		for (const timer of this.recording.values()) window.clearTimeout(timer);
 		this.recording.clear();
 		const old = this.sessions;
@@ -194,11 +204,15 @@ export class LiveTyping {
 
 	private later() {
 		window.clearTimeout(this.retry);
-		this.retry = window.setTimeout(() => this.refresh(), LIVE_RECHECK_MS);
+		this.retry = window.setTimeout(() => {
+			this.tries++;
+			this.refresh();
+		}, RETRY_MS[Math.min(this.tries, RETRY_MS.length - 1)]);
 	}
 
 	private onStatus(url: string, status: LiveStatus) {
 		const before = this.status.get(url);
+		if (status === 'live') this.tries = 0;
 		if (status === 'refused') this.refused.set(url, Date.now());
 		if (status === 'refused' || status === 'left') this.status.delete(url);
 		else this.status.set(url, status);
