@@ -50,6 +50,18 @@ docker run -p 127.0.0.1:8790:8790 -v live-data:/data -e ISSUER=... -e CLIENT_ID=
 | `VANISHED_MS` | How long a note counts as open after a client disappeared without leaving | 600000 |
 | `IDLE_TIMEOUT_MS` | How long a silent connection is kept | 60000 |
 
+## What it costs
+
+Little. Measured on a laptop with 11 KB notes and everybody typing without a pause, against a pod server on the same machine (`node test/cost.js`):
+
+| | Live server | Pod server beside it |
+| --- | --- | --- |
+| Nobody connected | 67 MB, 1% of a core | 341 MB, idle |
+| 2 people in 1 note | 61 MB, 3% of a core | 224 MB, 6% of a core |
+| 20 people in 10 notes | 78 MB, 24% of a core | 188 MB, 51% of a core |
+
+The program and its dependencies take about 11 MB on disk, besides Node.
+
 ## Put it behind TLS
 
 Clients send the server proofs that open their notes, so serve it over `https`/`wss` only. The proxy must pass websocket upgrades and the `x-solid-ticket` header. With Caddy this is enough:
