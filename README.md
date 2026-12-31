@@ -271,7 +271,7 @@ Notes deleted on a pod go to the vault's `.trash` folder.
 
 ## Live typing
 
-Several people can type in one note at the same time and see each other's cursors, while the note stays an ordinary Markdown file on the pod. It needs plugin version 0.10.0 or later. It is optional and off until you name a server: a pod only stores files, so someone has to run the small program in [`live-server/`](live-server/README.md) beside the pods and give it access to the folders.
+Several people can type in one note at the same time and see each other's cursors, while the note stays an ordinary Markdown file on the pod. It needs plugin version 0.10.1 or later. It is optional and off until you name a server: a pod only stores files, so someone has to run the small program in [`live-server/`](live-server/README.md) beside the pods and give it access to the folders.
 
 Once the server runs, everyone who wants to type live puts its address in **Live typing server** in the settings. There is nothing to press after that. Opening a synced note joins it, and the status bar shows **Live**. The pod decides who may join: someone who may only read a note can watch it, and someone who may not read it is refused.
 
