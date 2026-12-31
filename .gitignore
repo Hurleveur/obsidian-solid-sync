@@ -27,3 +27,6 @@ test/sync.bundle.mjs
 # The runner without Obsidian, built beside main.js and released with it
 headless.cjs
 test/headless.bundle.mjs
+
+# The live server's login
+live-server/*.env
