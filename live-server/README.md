@@ -97,7 +97,7 @@ live.example.org {
 
 ## Connect Obsidian
 
-Each person needs the Solid Pod Sync plugin in a version newer than 0.9.0, logged in and syncing the folder. In its settings they enter `https://live.example.org` as **Live typing server**. To check it, two people open the same note: the status bar says **Live** and each sees the other's cursor. Start with a test folder.
+Each person needs the Solid Pod Sync plugin, version 0.10.0 or later, logged in and syncing the folder. In its settings they enter `https://live.example.org` as **Live typing server**. To check it, two people open the same note: the status bar says **Live** and each sees the other's cursor. Start with a test folder.
 
 If it does not say **Live**, look at `docker logs live`. The usual causes are a folder missing from `ALLOWED_PODS`, no write access for the server's WebID, or a proxy that does not pass websockets.
 
